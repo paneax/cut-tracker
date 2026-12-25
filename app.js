@@ -3,7 +3,7 @@
 
 /* ---------- Helfer ---------- */
 var KEY = 'cut-tracker-v1';
-var days = {}, goals = null, current = todayKey(), seenToday = current, range = null, dirty = false;
+var days = {}, goals = null, current = todayKey(), seenToday = current, range = null, dirty = false, formBase = null;
 
 function $(s) { return document.querySelector(s); }
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -37,6 +37,7 @@ function cleanDay(k, d) {
   ['kcalOk', 'proteinOk'].forEach(function (f) { r[f] = typeof d[f] === 'boolean' ? d[f] : null; });
   r.training = d.training === true;
   r.updated = isNum(d.updated) ? d.updated : 0;
+  r.sync = isNum(d.sync) ? d.sync : null;   /* Stand im Google Sheet beim letzten Abgleich */
   return r;
 }
 function cleanGoals(g) {
@@ -115,6 +116,7 @@ function fillInputs() {
   ['steps', 'kcal', 'protein'].forEach(function (f) { $('#in-' + f).value = isNum(d[f]) ? String(d[f]) : ''; });
   $('#in-training').checked = d.training === true;
   dirty = false;
+  formBase = isNum(d.sync) ? d.sync : null;
   updateHints();
 }
 function bar(id, v, goal) { $(id).style.width = (v === null ? 0 : Math.min(1, v / goal) * 100) + '%'; }
@@ -138,11 +140,13 @@ function saveDay() {
   rec.proteinOk = rec.protein === null && typeof old.proteinOk === 'boolean' && old.protein === null ? old.proteinOk : null;
   rec.training = $('#in-training').checked;
   rec.updated = Date.now();
+  rec.sync = formBase;
   var next = Object.assign({}, days);
   next[current] = rec;
   if (!store(next, goals)) return false;
   dirty = false;
   renderHero();
+  syncNow();
   return true;
 }
 function goTo(k) {
@@ -295,6 +299,11 @@ function hand(name, type, text) {
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
 }
+function exportDays() {
+  var out = {};
+  Object.keys(days).sort().forEach(function (k) { out[k] = Object.assign({}, days[k]); delete out[k].sync; });
+  return out;
+}
 function csvText() {
   var de = function (v) { return isNum(v) ? String(v).replace('.', ',') : ''; };
   return '\ufeff' + ['Datum;Gewicht;Schritte;Kalorien;Protein;Training'].concat(Object.keys(days).sort().map(function (k) {
@@ -309,6 +318,7 @@ function importText(text) {
   var next = Object.assign({}, days), n = 0, first = !goals;
   Object.keys(raw.days).forEach(function (k) {
     var d = cleanDay(k, raw.days[k]);
+    if (d) d.sync = next[k] ? next[k].sync : null;
     if (d && (!next[k] || d.updated > next[k].updated)) { next[k] = d; n++; }
   });
   if (!store(next, cleanGoals(raw.goals) || goals)) return;
@@ -316,7 +326,96 @@ function importText(text) {
   if (goals) { renderHero(); fillInputs(); $('#tabs').hidden = false; }
   if (first && goals) setTab('today');
   status(first && goals ? '#status' : '#backup-status', n + (n === 1 ? ' Tag' : ' Tage') + ' übernommen.', 5000);
+  syncNow();
 }
+
+/* ---------- Abgleich mit dem Google Sheet ---------- */
+/* link: Adresse, letzter Abgleich, goals = eigene Ziele noch nicht übertragen. Kommt nicht ins Backup. */
+var LINK_KEY = 'cut-tracker-sync', link = null, running = false, again = false;
+function loadLink() { try { link = JSON.parse(localStorage.getItem(LINK_KEY)); } catch (e) { link = null; } if (!link || !validUrl(link.url)) link = null; }
+function saveLink() {
+  try { if (link) localStorage.setItem(LINK_KEY, JSON.stringify(link)); else localStorage.removeItem(LINK_KEY); } catch (e) { /* Der Abgleich läuft dann bis zum Schließen weiter. */ }
+}
+function validUrl(u) { return /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(u); }
+function renderLink() {
+  $('#sync-off').hidden = !!link; $('#sync-on').hidden = !link;
+  if (link && link.last && !running) status('#sync-status', 'Verbunden. Zuletzt abgeglichen: ' + new Date(link.last).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }));
+}
+function pending() { return Object.keys(days).filter(function (k) { return days[k].updated !== days[k].sync; }); }
+function call(url, body) {
+  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 40000);
+  /* Ohne Content-Type-Header, weil Apps Script keine CORS-Voranfragen beantwortet. */
+  return fetch(url, { method: 'POST', body: JSON.stringify(body), signal: ctl.signal, credentials: 'omit' })
+    .then(function (r) { return r.json(); })
+    .then(function (r) { if (!r || r.ok !== true || r.app !== 'cut-tracker' || !r.days) throw new Error(r && r.error || 'Antwort'); return r; })
+    .finally(function () { clearTimeout(timer); });
+}
+function adopt(res, sent) {
+  var next = Object.assign({}, days), nextGoals = goals;
+  Object.keys(res.days).forEach(function (k) {
+    var r = cleanDay(k, res.days[k]), mine = days[k];
+    if (!r) return;
+    if (mine && mine.updated !== mine.sync && mine.updated !== sent[k]) return;   /* inzwischen neu eingetragen */
+    r.sync = r.updated;
+    if (mine && r.kcal === null && mine.kcal === null) r.kcalOk = mine.kcalOk;
+    if (mine && r.protein === null && mine.protein === null) r.proteinOk = mine.proteinOk;
+    next[k] = r;
+  });
+  (res.skipped || []).forEach(function (k) { if (next[k] && next[k].updated === sent[k]) next[k] = Object.assign({}, next[k], { sync: sent[k] }); });
+  if (goals && !link.goals) nextGoals = cleanGoals(Object.assign({}, goals, res.goals)) || goals;
+  if (!store(next, nextGoals)) return;
+  if (!goals) return;
+  renderHero(); renderDayHeader();
+  if (dirty) updateHints(); else fillInputs();
+  if (!$('#view-trend').hidden) renderTrend();
+  if (!$('#view-setup').hidden && !$('#goal-form').contains(document.activeElement)) fillGoals();
+}
+function syncNow() {
+  if (!link) return Promise.resolve(false);
+  if (running) { again = true; return Promise.resolve(false); }
+  running = true; again = false;
+  var me = link, sent = {}, withGoals = me.goals && goals;
+  var changes = pending().map(function (k) {
+    var d = days[k]; sent[k] = d.updated;
+    return { date: k, weight: d.weight, steps: d.steps, kcal: d.kcal, protein: d.protein, training: d.training, updated: d.updated, base: d.sync };
+  });
+  me.goals = false;
+  status('#sync-status', 'Gleicht ab …');
+  return call(me.url, { changes: changes, goals: withGoals ? { weight: goals.weight, steps: goals.steps, kcal: goals.kcal, protein: goals.protein } : null }).then(function (res) {
+    if (link !== me) return false;
+    adopt(res, sent);
+    me.last = Date.now(); saveLink();
+    if (/Sheet/.test($('#status').textContent)) status('#status', 'Gespeichert und mit dem Sheet abgeglichen', 3000);
+    return true;
+  }, function () {
+    if (link !== me) return false;
+    if (withGoals) me.goals = true;
+    saveLink();
+    if (/Sheet/.test($('#status').textContent)) status('#status', 'Auf dem Handy gespeichert. Das Sheet war nicht erreichbar, die App versucht es später noch einmal.');
+    return false;
+  }).then(function (ok) {
+    running = false;
+    if (link === me) { if (ok) renderLink(); else status('#sync-status', 'Das Sheet ist gerade nicht erreichbar. Deine Einträge sind auf dem Handy gespeichert.'); }
+    if (again) syncNow();
+    return ok;
+  });
+}
+$('#sync-form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var url = $('#sync-url').value.trim(), btn = $('#sync-connect');
+  if (!validUrl(url)) { status('#sync-status', 'Die Adresse muss mit https://script.google.com/ anfangen und mit /exec enden.'); return; }
+  if (running) return;
+  link = { url: url, last: 0, goals: false }; btn.disabled = true;
+  syncNow().then(function (ok) {
+    btn.disabled = false;
+    if (ok) { $('#sync-url').value = ''; return; }
+    link = null; saveLink(); renderLink();
+    status('#sync-status', 'Die Verbindung hat nicht geklappt. Prüf, ob du ins Internet kommst und ob beim Bereitstellen „Zugriff: Jeder“ ausgewählt ist.');
+  });
+});
+$('#sync-now').addEventListener('click', syncNow);
+$('#sync-stop').addEventListener('click', function () { link = null; saveLink(); renderLink(); status('#sync-status', 'Getrennt. Deine Einträge bleiben auf dem Handy und im Sheet.'); });
+window.addEventListener('online', syncNow);
 
 /* ---------- Bedienung ---------- */
 function setTab(name) {
@@ -326,7 +425,7 @@ function setTab(name) {
   $('#tabs').hidden = !goals;
   if (name === 'today') { renderHero(); renderDayHeader(); updateHints(); }
   if (name === 'trend') renderTrend();
-  if (name === 'setup') fillGoals();
+  if (name === 'setup') { fillGoals(); renderLink(); }
   window.scrollTo(0, 0);
 }
 ['today', 'trend', 'setup'].forEach(function (n) { $('#tab-' + n).addEventListener('click', function () { setTab(n); }); });
@@ -339,7 +438,7 @@ $('#day-form').addEventListener('submit', function (e) {
   if (!saveDay()) return;
   updateHints();
   if (document.activeElement) document.activeElement.blur();
-  status('#status', 'Gespeichert', 3000);
+  status('#status', link ? 'Gespeichert, wird mit dem Sheet abgeglichen …' : 'Gespeichert', link ? 0 : 3000);
 });
 $('#goal-form').addEventListener('submit', function (e) {
   e.preventDefault();
@@ -350,6 +449,7 @@ $('#goal-form').addEventListener('submit', function (e) {
   if (!g) { status('#goal-status', 'Bitte alles ausfüllen. Das Zielgewicht muss unter dem Startgewicht liegen, das Ende nach dem Start.'); return; }
   var first = !goals;
   if (!store(days, g)) return;
+  if (link) { link.goals = true; saveLink(); syncNow(); }
   if (first) { fillInputs(); setTab('today'); } else { fillGoals(); renderHero(); status('#goal-status', 'Gespeichert', 3000); }
 });
 $('#import').addEventListener('click', function () { $('#file').click(); });
@@ -357,11 +457,12 @@ $('#file').addEventListener('change', function () {
   var f = this.files[0], input = this;
   if (f) f.text().then(importText, function () { status('#backup-status', 'Die Datei lässt sich nicht lesen.'); }).then(function () { input.value = ''; });
 });
-$('#export').addEventListener('click', function () { hand('cut-tracker-backup-' + todayKey() + '.json', 'application/json', JSON.stringify({ app: 'cut-tracker', version: 1, days: days, goals: goals }, null, 1)); });
+$('#export').addEventListener('click', function () { hand('cut-tracker-backup-' + todayKey() + '.json', 'application/json', JSON.stringify({ app: 'cut-tracker', version: 1, days: exportDays(), goals: goals }, null, 1)); });
 $('#csv').addEventListener('click', function () { hand('cut-tracker-' + todayKey() + '.csv', 'text/csv', csvText()); });
 /* Die App bleibt am Handy oft über Nacht offen: beim Zurückkommen auf den neuen Tag springen. */
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'hidden' || !goals) return;
+  syncNow();
   var t = todayKey();
   if (t === seenToday) return;
   var follow = current === seenToday && !dirty;
@@ -373,7 +474,9 @@ document.addEventListener('visibilitychange', function () {
 });
 
 load();
+loadLink();
 if (goals) fillInputs();
 setTab('today');
+syncNow();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 })();

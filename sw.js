@@ -1,5 +1,5 @@
 /* Bei jeder Änderung an der App die Version hochzählen, sonst zeigt das Handy die alte. */
-const CACHE = 'cut-tracker-1';
+const CACHE = 'cut-tracker-2';
 const FILES = ['./', 'style.css', 'app.js', 'manifest.webmanifest', 'fonts/bricolage.woff2', 'fonts/instrument.woff2', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cut Tracker</title>
 <meta name="description" content="Tracker für die Definitionsphase: Gewicht, Schritte, Kalorien, Protein und Training.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f1f3ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101317" media="(prefers-color-scheme: dark)">
@@ -95,7 +95,7 @@
     </div>
     <div class="card stack">
       <h2 class="h">Backup</h2>
-      <p class="p">Deine Daten liegen nur auf diesem Gerät. Sichere sie ab und zu, zum Beispiel in iCloud Drive.</p>
+      <p class="p">Sichere deine Daten ab und zu, zum Beispiel in iCloud Drive.</p>
       <div class="btns">
         <button class="btn" type="button" id="import">Backup einspielen</button>
         <button class="btn" type="button" id="export">Backup sichern</button>
@@ -104,6 +104,19 @@
       <input type="file" id="file" accept=".json,application/json" hidden>
       <div class="status left" id="backup-status" aria-live="polite"></div>
     </div>
+    <form class="card stack" id="sync-form" autocomplete="off" novalidate>
+      <h2 class="h">Google Sheet</h2>
+      <div class="stack" id="sync-off">
+        <p class="p">Füg hier die Web-App-Adresse deines Sheets ein. Behandle sie wie ein Passwort: Wer sie kennt, kann deine Werte lesen und ändern.</p>
+        <input class="text" id="sync-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Web-App-Adresse" placeholder="https://script.google.com/…/exec">
+        <button class="btn" type="submit" id="sync-connect">Verbinden</button>
+      </div>
+      <div class="btns" id="sync-on" hidden>
+        <button class="btn" type="button" id="sync-now">Jetzt abgleichen</button>
+        <button class="btn" type="button" id="sync-stop">Trennen</button>
+      </div>
+      <div class="status left" id="sync-status" aria-live="polite"></div>
+    </form>
     <form class="card stack" id="goal-form" autocomplete="off" novalidate>
       <h2 class="h">Ziele</h2>
       <div class="rows">
