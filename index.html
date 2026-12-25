@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cut Tracker</title>
+<meta name="description" content="Tracker für die Definitionsphase: Gewicht, Schritte, Kalorien, Protein und Training.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f1f3ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101317" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cut">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">Cut<small id="phase"></small></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Ansicht">
+      <button role="tab" id="tab-today" aria-selected="true" aria-controls="view-today">Heute</button>
+      <button role="tab" id="tab-trend" aria-selected="false" aria-controls="view-trend">Verlauf</button>
+      <button role="tab" id="tab-setup" aria-selected="false" aria-controls="view-setup">Ziele</button>
+    </div>
+  </header>
+  <div class="banner" id="banner" role="alert" hidden></div>
+
+  <section id="view-today" class="view" role="tabpanel" aria-labelledby="tab-today" hidden>
+    <div class="card hero">
+      <div class="hero-row">
+        <div class="big" id="hero-weight">– <span>kg</span></div>
+        <div class="delta" id="hero-delta"></div>
+      </div>
+      <div class="course" role="img" id="hero-course-a11y"><i id="hero-course"></i></div>
+      <div class="course-labels"><span id="lab-start"></span><span id="lab-goal"></span></div>
+    </div>
+    <div class="day">
+      <button class="icon-btn" id="prev" aria-label="Vortag">‹</button>
+      <h2><span id="day-title"></span><small id="day-sub"></small></h2>
+      <button class="icon-btn" id="next" aria-label="Nächster Tag">›</button>
+    </div>
+    <form id="day-form" class="view" autocomplete="off" novalidate>
+      <div class="grid">
+        <div class="card field" style="--c:var(--c-weight)">
+          <label for="in-weight"><span class="dot"></span>Gewicht</label>
+          <div class="entry"><input id="in-weight" inputmode="decimal" enterkeyhint="done" placeholder="–"><em>kg</em></div>
+          <div class="hint" id="h-weight"></div>
+        </div>
+        <div class="card field" style="--c:var(--c-steps)">
+          <label for="in-steps"><span class="dot"></span>Schritte</label>
+          <div class="entry"><input id="in-steps" inputmode="numeric" enterkeyhint="done" placeholder="–"></div>
+          <div class="bar"><i id="b-steps"></i></div>
+          <div class="hint" id="h-steps"></div>
+        </div>
+        <div class="card field" style="--c:var(--c-kcal)">
+          <label for="in-kcal"><span class="dot"></span>Kalorien</label>
+          <div class="entry"><input id="in-kcal" inputmode="numeric" enterkeyhint="done" placeholder="–"><em>kcal</em></div>
+          <div class="bar"><i id="b-kcal"></i></div>
+          <div class="hint" id="h-kcal"></div>
+        </div>
+        <div class="card field" style="--c:var(--c-protein)">
+          <label for="in-protein"><span class="dot"></span>Protein</label>
+          <div class="entry"><input id="in-protein" inputmode="numeric" enterkeyhint="done" placeholder="–"><em>g</em></div>
+          <div class="bar"><i id="b-protein"></i></div>
+          <div class="hint" id="h-protein"></div>
+        </div>
+      </div>
+      <label class="card toggle" for="in-training"><span class="tt">Training<small>Ziel 3 bis 4 pro Woche</small></span><input type="checkbox" id="in-training" class="sw"></label>
+      <button class="save" type="submit">Speichern</button>
+      <div class="status" id="status" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section id="view-trend" class="view" role="tabpanel" aria-labelledby="tab-trend" hidden>
+    <div class="chips" role="group" aria-label="Zeitraum">
+      <button data-range="7">7 Tage</button>
+      <button data-range="30">30 Tage</button>
+      <button data-range="all">Alles</button>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card chart" id="ch-weight"></div>
+    <div class="card chart" id="ch-steps"></div>
+    <div class="card chart" id="ch-kcal"></div>
+    <div class="card chart" id="ch-protein"></div>
+  </section>
+
+  <section id="view-setup" class="view" role="tabpanel" aria-labelledby="tab-setup" hidden>
+    <div class="card" id="welcome" hidden>
+      <h2 class="h">Los geht’s</h2>
+      <p class="p">Spiel dein Backup ein oder trag unten deine Ziele ein.</p>
+    </div>
+    <div class="card stack">
+      <h2 class="h">Backup</h2>
+      <p class="p">Deine Daten liegen nur auf diesem Gerät. Sichere sie ab und zu, zum Beispiel in iCloud Drive.</p>
+      <div class="btns">
+        <button class="btn" type="button" id="import">Backup einspielen</button>
+        <button class="btn" type="button" id="export">Backup sichern</button>
+        <button class="btn" type="button" id="csv">Als Tabelle (CSV)</button>
+      </div>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <div class="status left" id="backup-status" aria-live="polite"></div>
+    </div>
+    <form class="card stack" id="goal-form" autocomplete="off" novalidate>
+      <h2 class="h">Ziele</h2>
+      <div class="rows">
+        <label for="g-startWeight">Startgewicht <span><input id="g-startWeight" inputmode="decimal"> kg</span></label>
+        <label for="g-weight">Zielgewicht <span><input id="g-weight" inputmode="decimal"> kg</span></label>
+        <label for="g-steps">Schritte pro Tag <span><input id="g-steps" inputmode="numeric"></span></label>
+        <label for="g-kcal">Kalorien, höchstens <span><input id="g-kcal" inputmode="numeric"> kcal</span></label>
+        <label for="g-protein">Protein, mindestens <span><input id="g-protein" inputmode="numeric"> g</span></label>
+        <label for="g-startDate">Start der Diät <span><input id="g-startDate" type="date"></span></label>
+        <label for="g-endDate">Ende der Diät <span><input id="g-endDate" type="date"></span></label>
+      </div>
+      <button class="save" type="submit">Ziele speichern</button>
+      <div class="status" id="goal-status" aria-live="polite"></div>
+    </form>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
